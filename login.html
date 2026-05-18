@@ -1,0 +1,113 @@
+cat > templates/login.html << 'EOF'
+{% extends "base.html" %}
+
+{% block content %}
+<div class="auth-container">
+    <div class="auth-card">
+        <i class="fas fa-video"></i>
+        <h2>Welcome Back</h2>
+        <form id="loginForm">
+            <input type="email" id="email" placeholder="Email address" required>
+            <div id="otpGroup" style="display: none;">
+                <input type="text" id="otp" placeholder="6-digit code" maxlength="6">
+                <p class="hint">Check your email for the code</p>
+            </div>
+            <div id="nameGroup" style="display: none;">
+                <input type="text" id="username" placeholder="Choose username">
+            </div>
+            <label><input type="checkbox" id="remember"> Remember me</label>
+            <button type="submit" id="submitBtn">Continue with Email</button>
+        </form>
+        <p class="switch">New here? <a href="#" id="switchMode">Create account</a></p>
+    </div>
+</div>
+
+<script>
+let isSignup = false;
+const form = document.getElementById('loginForm');
+const emailInput = document.getElementById('email');
+const otpGroup = document.getElementById('otpGroup');
+const nameGroup = document.getElementById('nameGroup');
+const otpInput = document.getElementById('otp');
+const usernameInput = document.getElementById('username');
+const submitBtn = document.getElementById('submitBtn');
+const switchLink = document.getElementById('switchMode');
+let otpSent = false;
+
+switchLink.addEventListener('click', (e) => {
+    e.preventDefault();
+    isSignup = !isSignup;
+    switchLink.textContent = isSignup ? 'Login instead' : 'Create account';
+    document.querySelector('.auth-card h2').textContent = isSignup ? 'Create Account' : 'Welcome Back';
+    submitBtn.textContent = isSignup ? 'Sign Up' : 'Continue with Email';
+    otpSent = false;
+    otpGroup.style.display = 'none';
+    nameGroup.style.display = 'none';
+    emailInput.value = '';
+    if (otpInput) otpInput.value = '';
+});
+
+form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    
+    if (!otpSent) {
+        // Send OTP
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Sending...';
+        
+        try {
+            const res = await fetch('/send-otp', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({email: emailInput.value, is_signup: isSignup})
+            });
+            const data = await res.json();
+            
+            if (data.success) {
+                otpSent = true;
+                otpGroup.style.display = 'block';
+                if (isSignup) nameGroup.style.display = 'block';
+                submitBtn.textContent = 'Verify & Continue';
+                showToast('Code sent to your email!', 'success');
+            } else {
+                showToast(data.message, 'error');
+            }
+        } catch (err) {
+            showToast('Failed to send code', 'error');
+        } finally {
+            submitBtn.disabled = false;
+        }
+    } else {
+        // Verify OTP
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Verifying...';
+        
+        try {
+            const res = await fetch('/verify-otp', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    email: emailInput.value,
+                    otp: otpInput.value,
+                    username: usernameInput?.value,
+                    remember: document.getElementById('remember').checked
+                })
+            });
+            const data = await res.json();
+            
+            if (data.success) {
+                showToast('Success! Redirecting...', 'success');
+                location.href = '/dashboard';
+            } else {
+                showToast(data.message, 'error');
+            }
+        } catch (err) {
+            showToast('Verification failed', 'error');
+        } finally {
+            submitBtn.disabled = false;
+        }
+    }
+});
+</script>
+{% endblock %}
+EOF

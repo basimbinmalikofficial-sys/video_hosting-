@@ -1,0 +1,136 @@
+cat > templates/base.html << 'EOF'
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VideoHost - Share Your Videos</title>
+    <meta name="csrf-token" content="token">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <a href="/" class="logo">
+                <i class="fas fa-video"></i>
+                <span>VideoHost</span>
+            </a>
+            
+            <div class="search-box">
+                <i class="fas fa-search"></i>
+                <input type="text" id="searchInput" placeholder="Search videos...">
+            </div>
+            
+            <div class="nav-links">
+                {% if current_user.is_authenticated %}
+                <a href="/dashboard"><i class="fas fa-upload"></i> Upload</a>
+                <div class="user-menu">
+                    <img src="/static/default-avatar.svg" class="avatar" onerror="this.src='/static/default-avatar.svg'">
+                    <span>{{ current_user.username }}</span>
+                    <div class="dropdown">
+                        <a href="#" id="logoutBtn">Logout</a>
+                    </div>
+                </div>
+                {% else %}
+                <a href="/login" class="btn-primary">Login</a>
+                {% endif %}
+            </div>
+        </div>
+    </nav>
+    
+    <main>
+        {% if videos is defined %}
+        <div class="hero">
+            <h1>Share Your Story</h1>
+            <p>Join the community and share amazing videos</p>
+            {% if not current_user.is_authenticated %}
+            <a href="/login" class="btn-primary">Get Started</a>
+            {% endif %}
+        </div>
+        <div class="videos-grid" id="videosGrid">
+            {% for video in videos %}
+            <div class="video-card" onclick="location.href='/video/{{ video.id }}'">
+                <div class="thumbnail">
+                    <img src="{{ video.thumbnail_url }}" alt="{{ video.title }}">
+                    <div class="views">{{ video.views }} views</div>
+                </div>
+                <div class="info">
+                    <h3>{{ video.title[:40] }}</h3>
+                    <p>@{{ video.user.username }}</p>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        {% block content %}{% endblock %}
+        {% endif %}
+    </main>
+    
+    <div id="toast" class="toast"></div>
+    
+    <script>
+        // Search functionality
+        const searchInput = document.getElementById('searchInput');
+        if (searchInput) {
+            let timeout;
+            searchInput.addEventListener('input', () => {
+                clearTimeout(timeout);
+                timeout = setTimeout(async () => {
+                    const q = searchInput.value;
+                    if (q.length > 1) {
+                        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+                        const videos = await res.json();
+                        const grid = document.getElementById('videosGrid');
+                        if (grid) {
+                            if (videos.length === 0) {
+                                grid.innerHTML = '<div class="empty-state">No videos found</div>';
+                            } else {
+                                grid.innerHTML = videos.map(v => `
+                                    <div class="video-card" onclick="location.href='/video/${v.id}'">
+                                        <div class="thumbnail"><img src="${v.thumbnail}"><div class="views">${v.views} views</div></div>
+                                        <div class="info"><h3>${escapeHtml(v.title)}</h3></div>
+                                    </div>
+                                `).join('');
+                            }
+                        }
+                    } else if (q.length === 0) {
+                        location.reload();
+                    }
+                }, 500);
+            });
+        }
+        
+        // Logout
+        const logoutBtn = document.getElementById('logoutBtn');
+        if (logoutBtn) {
+            logoutBtn.addEventListener('click', async (e) => {
+                e.preventDefault();
+                const res = await fetch('/logout');
+                const data = await res.json();
+                if (data.success) location.href = '/';
+            });
+        }
+        
+        function showToast(msg, type = 'info') {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.className = `toast ${type} show`;
+            setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+        
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        async function copyToClipboard(text) {
+            await navigator.clipboard.writeText(text);
+            showToast('Link copied!', 'success');
+        }
+    </script>
+</body>
+</html>
+EOF

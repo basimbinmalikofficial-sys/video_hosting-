@@ -1,0 +1,182 @@
+cat > templates/dashboard.html << 'EOF'
+{% extends "base.html" %}
+
+{% block content %}
+<div class="dashboard">
+    <div class="upload-area" id="uploadArea">
+        <i class="fas fa-cloud-upload-alt"></i>
+        <p>Drag & drop video here</p>
+        <button class="btn-secondary" id="selectBtn">Select File</button>
+        <input type="file" id="videoInput" accept="video/*" hidden>
+    </div>
+    
+    <div id="uploadProgress" style="display: none;">
+        <div class="progress-bar"><div class="progress-fill"></div></div>
+        <p id="progressText">Uploading...</p>
+    </div>
+    
+    <div id="uploadForm" style="display: none;">
+        <input type="text" id="videoTitle" placeholder="Video title">
+        <button id="confirmUpload" class="btn-primary">Confirm Upload</button>
+    </div>
+    
+    <div class="stats">
+        <div class="stat"><i class="fas fa-film"></i><span id="videoCount">0</span><small>Videos</small></div>
+        <div class="stat"><i class="fas fa-eye"></i><span id="viewCount">0</span><small>Views</small></div>
+        <div class="stat"><i class="fas fa-heart"></i><span id="likeCount">0</span><small>Likes</small></div>
+    </div>
+    
+    <h2>My Videos</h2>
+    <div class="videos-grid" id="myVideosGrid"></div>
+</div>
+
+<script>
+let selectedFile = null;
+
+// Load user videos
+async function loadMyVideos() {
+    const res = await fetch('/my-videos');
+    const videos = await res.json();
+    
+    let totalViews = 0, totalLikes = 0;
+    videos.forEach(v => { totalViews += v.views; totalLikes += v.likes; });
+    document.getElementById('videoCount').textContent = videos.length;
+    document.getElementById('viewCount').textContent = totalViews;
+    document.getElementById('likeCount').textContent = totalLikes;
+    
+    const grid = document.getElementById('myVideosGrid');
+    if (videos.length === 0) {
+        grid.innerHTML = '<div class="empty-state">No videos yet. Upload your first video!</div>';
+        return;
+    }
+    
+    grid.innerHTML = videos.map(v => `
+        <div class="video-card">
+            <div class="thumbnail">
+                <img src="${v.thumbnail}">
+                <div class="video-actions">
+                    <button onclick="copyToClipboard('${v.public_url}')"><i class="fas fa-share-alt"></i></button>
+                    <button onclick="deleteVideo(${v.id})"><i class="fas fa-trash"></i></button>
+                </div>
+            </div>
+            <div class="info">
+                <h3>${escapeHtml(v.title)}</h3>
+                <p>${v.views} views • ${v.likes} likes</p>
+            </div>
+        </div>
+    `).join('');
+}
+
+async function deleteVideo(videoId) {
+    if (!confirm('Delete this video?')) return;
+    const res = await fetch(`/api/video/${videoId}`, {method: 'DELETE'});
+    const data = await res.json();
+    if (data.success) {
+        showToast('Video deleted', 'success');
+        loadMyVideos();
+    } else {
+        showToast('Failed to delete', 'error');
+    }
+}
+
+// Upload functionality
+const uploadArea = document.getElementById('uploadArea');
+const videoInput = document.getElementById('videoInput');
+const uploadProgress = document.getElementById('uploadProgress');
+const uploadForm = document.getElementById('uploadForm');
+
+uploadArea.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    uploadArea.classList.add('drag-over');
+});
+uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('drag-over'));
+uploadArea.addEventListener('drop', (e) => {
+    e.preventDefault();
+    uploadArea.classList.remove('drag-over');
+    selectedFile = e.dataTransfer.files[0];
+    showUploadForm();
+});
+document.getElementById('selectBtn').addEventListener('click', () => videoInput.click());
+videoInput.addEventListener('change', (e) => {
+    if (e.target.files[0]) {
+        selectedFile = e.target.files[0];
+        showUploadForm();
+    }
+});
+
+function showUploadForm() {
+    uploadArea.style.display = 'none';
+    uploadForm.style.display = 'block';
+}
+
+document.getElementById('confirmUpload').addEventListener('click', async () => {
+    if (!selectedFile) return;
+    
+    const formData = new FormData();
+    formData.append('video', selectedFile);
+    formData.append('title', document.getElementById('videoTitle').value || selectedFile.name);
+    
+    uploadForm.style.display = 'none';
+    uploadProgress.style.display = 'block';
+    
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/upload');
+    
+    xhr.upload.addEventListener('progress', (e) => {
+        if (e.lengthComputable) {
+            const percent = (e.loaded / e.total) * 100;
+            document.querySelector('.progress-fill').style.width = `${percent}%`;
+            document.getElementById('progressText').textContent = `Uploading: ${Math.round(percent)}%`;
+        }
+    });
+    
+    xhr.onload = () => {
+        const data = JSON.parse(xhr.response);
+        if (data.success) {
+            showToast('Video uploaded!', 'success');
+            resetUpload();
+            loadMyVideos();
+        } else {
+            showToast(data.message, 'error');
+            resetUpload();
+        }
+    };
+    
+    xhr.onerror = () => {
+        showToast('Upload failed', 'error');
+        resetUpload();
+    };
+    
+    xhr.send(formData);
+});
+
+function resetUpload() {
+    uploadProgress.style.display = 'none';
+    uploadArea.style.display = 'block';
+    uploadForm.style.display = 'none';
+    document.getElementById('videoTitle').value = '';
+    selectedFile = null;
+    document.querySelector('.progress-fill').style.width = '0%';
+}
+
+loadMyVideos();
+</script>
+
+<style>
+.dashboard { max-width: 1200px; margin: 0 auto; padding: 2rem; }
+.upload-area { border: 2px dashed #333; border-radius: 20px; padding: 3rem; text-align: center; cursor: pointer; transition: all 0.3s; }
+.upload-area.drag-over { border-color: #fe2c55; background: rgba(254,44,85,0.1); }
+.upload-area i { font-size: 3rem; color: #666; margin-bottom: 1rem; }
+.progress-bar { background: #222; border-radius: 20px; height: 8px; overflow: hidden; margin: 1rem 0; }
+.progress-fill { background: #fe2c55; width: 0%; height: 100%; transition: width 0.3s; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin: 2rem 0; }
+.stat { background: #1a1a1a; padding: 1rem; border-radius: 12px; text-align: center; }
+.stat i { font-size: 1.5rem; color: #fe2c55; }
+.stat span { font-size: 1.5rem; font-weight: bold; display: block; }
+.video-actions { position: absolute; top: 0.5rem; right: 0.5rem; display: flex; gap: 0.5rem; opacity: 0; transition: opacity 0.3s; }
+.video-card:hover .video-actions { opacity: 1; }
+.video-actions button { background: rgba(0,0,0,0.7); border: none; color: white; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; }
+.video-actions button:hover { background: #fe2c55; }
+</style>
+{% endblock %}
+EOF

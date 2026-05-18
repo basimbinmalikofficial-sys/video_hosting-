@@ -1,0 +1,111 @@
+cat > templates/watch.html << 'EOF'
+{% extends "base.html" %}
+
+{% block content %}
+<div class="watch-container">
+    <div class="player-wrapper">
+        <video class="video-player" src="{{ video.video_url }}" poster="{{ video.thumbnail_url }}" controls autoplay loop></video>
+        <div class="player-actions">
+            <button id="likeBtn"><i class="fas fa-heart"></i> <span>{{ video.likes }}</span></button>
+            <button id="shareBtn"><i class="fas fa-share-alt"></i></button>
+        </div>
+    </div>
+    
+    <div class="video-info">
+        <h1>{{ video.title }}</h1>
+        <div class="author">@{{ video.user.username }}</div>
+        
+        <div class="comments-section">
+            <h3>Comments</h3>
+            {% if current_user.is_authenticated %}
+            <div class="comment-input">
+                <input type="text" id="commentInput" placeholder="Add a comment...">
+                <button id="postComment">Post</button>
+            </div>
+            {% endif %}
+            <div id="commentsList"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+const videoId = {{ video.id }};
+
+// Like button
+document.getElementById('likeBtn').addEventListener('click', async () => {
+    const res = await fetch(`/api/video/${videoId}/like`, {method: 'POST'});
+    const data = await res.json();
+    const likeBtn = document.getElementById('likeBtn');
+    likeBtn.innerHTML = `<i class="fas fa-heart"></i> <span>${data.count}</span>`;
+    if (data.liked) likeBtn.classList.add('liked');
+    else likeBtn.classList.remove('liked');
+});
+
+// Share button
+document.getElementById('shareBtn').addEventListener('click', () => {
+    copyToClipboard(window.location.href);
+});
+
+// Load comments
+async function loadComments() {
+    const res = await fetch(`/api/video/${videoId}/comments`);
+    const comments = await res.json();
+    const container = document.getElementById('commentsList');
+    if (comments.length === 0) {
+        container.innerHTML = '<p class="empty-state">No comments yet</p>';
+        return;
+    }
+    container.innerHTML = comments.map(c => `
+        <div class="comment">
+            <strong>@${c.username}</strong>
+            <p>${escapeHtml(c.content)}</p>
+            <small>${new Date(c.created_at).toLocaleDateString()}</small>
+        </div>
+    `).join('');
+}
+
+// Post comment
+document.getElementById('postComment')?.addEventListener('click', async () => {
+    const input = document.getElementById('commentInput');
+    const content = input.value.trim();
+    if (!content) return;
+    
+    const res = await fetch(`/api/video/${videoId}/comment`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({content})
+    });
+    const data = await res.json();
+    if (data.success) {
+        input.value = '';
+        loadComments();
+        showToast('Comment posted!', 'success');
+    }
+});
+
+loadComments();
+
+// Check if user liked
+fetch(`/api/video/${videoId}/like-status`).catch(() => {});
+</script>
+
+<style>
+.watch-container { max-width: 400px; margin: 0 auto; padding: 1rem; }
+.player-wrapper { position: relative; background: black; border-radius: 20px; overflow: hidden; }
+.video-player { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; }
+.player-actions { position: absolute; bottom: 1rem; right: 1rem; display: flex; gap: 1rem; }
+.player-actions button { background: rgba(0,0,0,0.6); border: none; color: white; padding: 0.75rem; border-radius: 50%; cursor: pointer; font-size: 1.2rem; }
+.player-actions .liked { color: #fe2c55; }
+.video-info { padding: 1rem; }
+.author { color: #fe2c55; margin: 0.5rem 0; }
+.comments-section { margin-top: 2rem; }
+.comment-input { display: flex; gap: 0.5rem; margin: 1rem 0; }
+.comment-input input { flex: 1; padding: 0.75rem; background: #1a1a1a; border: none; border-radius: 40px; color: white; }
+.comment-input button { background: #fe2c55; border: none; padding: 0.5rem 1rem; border-radius: 40px; color: white; cursor: pointer; }
+.comment { background: #1a1a1a; padding: 0.75rem; border-radius: 12px; margin-bottom: 0.5rem; }
+.comment strong { color: #fe2c55; }
+.comment p { margin: 0.25rem 0; }
+.comment small { color: #666; font-size: 0.7rem; }
+</style>
+{% endblock %}
+EOF
